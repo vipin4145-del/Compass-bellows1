@@ -21,16 +21,30 @@ const state = {
   particles: [],
   waves: [],
   drifters: [],
-  hearth: {
-    x: 0,
-    y: 0,
-    radius: 32,
-    temperature: 120,
-    minTemp: 100,
-    targetTemp: 500,
-    maxTemp: 600,
-    glow: 0,
-  },
+  hearths: [
+    {
+      id: 'H1',
+      x: 0,
+      y: 0,
+      radius: 30,
+      temperature: 120,
+      minTemp: 100,
+      targetTemp: 500,
+      maxTemp: 600,
+      glow: 0,
+    },
+    {
+      id: 'H2',
+      x: 0,
+      y: 0,
+      radius: 30,
+      temperature: 120,
+      minTemp: 100,
+      targetTemp: 500,
+      maxTemp: 600,
+      glow: 0,
+    },
+  ],
   levelComplete: false,
 };
 
@@ -44,8 +58,10 @@ function resizeCanvas(canvas, container) {
   state.height = rect.height;
   state.bellows.x = rect.width / 2;
   state.bellows.y = rect.height * 0.72;
-  state.hearth.x = rect.width / 2;
-  state.hearth.y = rect.height * 0.24;
+  state.hearths[0].x = rect.width * 0.32;
+  state.hearths[0].y = rect.height * 0.26;
+  state.hearths[1].x = rect.width * 0.68;
+  state.hearths[1].y = rect.height * 0.26;
 
   if (state.drifters.length === 0 && rect.width > 0 && rect.height > 0) {
     spawnDrifters(5);
@@ -70,7 +86,7 @@ function spawnDrifters(count) {
 }
 
 function applyAirImpulse(power) {
-  const { bellows, drifters, hearth } = state;
+  const { bellows, drifters, hearths } = state;
   const maxRange = 200 + power * 280;
   const coneHalfAngle = 0.42;
   const dirX = Math.cos(bellows.angle);
@@ -92,18 +108,20 @@ function applyAirImpulse(power) {
     }
   }
 
-  // Fan the hearth if within the gust cone
-  const hx = hearth.x - bellows.x;
-  const hy = hearth.y - bellows.y;
-  const hDist = Math.hypot(hx, hy);
-  if (hDist > 0 && hDist <= maxRange) {
-    const dot = (hx / hDist) * dirX + (hy / hDist) * dirY;
-    const angleDiff = Math.acos(Math.max(-1, Math.min(1, dot)));
-    if (angleDiff <= coneHalfAngle) {
-      const falloff = 1 - hDist / maxRange;
-      const heatGain = (45 + power * 95) * Math.max(0.35, falloff);
-      hearth.temperature = Math.min(hearth.maxTemp, hearth.temperature + heatGain);
-      hearth.glow = 1;
+  // Fan any linked hearth within the gust cone
+  for (const hearth of hearths) {
+    const hx = hearth.x - bellows.x;
+    const hy = hearth.y - bellows.y;
+    const hDist = Math.hypot(hx, hy);
+    if (hDist > 0 && hDist <= maxRange) {
+      const dot = (hx / hDist) * dirX + (hy / hDist) * dirY;
+      const angleDiff = Math.acos(Math.max(-1, Math.min(1, dot)));
+      if (angleDiff <= coneHalfAngle) {
+        const falloff = 1 - hDist / maxRange;
+        const heatGain = (45 + power * 95) * Math.max(0.35, falloff);
+        hearth.temperature = Math.min(hearth.maxTemp, hearth.temperature + heatGain);
+        hearth.glow = 1;
+      }
     }
   }
 }
@@ -152,7 +170,7 @@ function releaseBellows(hudStatus) {
 }
 
 function update(dt, hudStatus, hudTemp, levelOverlay) {
-  const { bellows, input, particles, hearth } = state;
+  const { bellows, input, particles, hearths } = state;
 
   if (state.levelComplete) return;
 
@@ -218,16 +236,23 @@ function update(dt, hudStatus, hudTemp, levelOverlay) {
     }
   }
 
-  // Hearth cooling & glow decay
-  hearth.temperature = Math.max(hearth.minTemp, hearth.temperature - dt * 6);
-  hearth.glow = Math.max(0, hearth.glow - dt * 1.8);
+  // Linked hearths: thermal transfer + cooling
+  const [h1, h2] = hearths;
+  const transfer = (h1.temperature - h2.temperature) * 0.28 * dt;
+  h1.temperature -= transfer;
+  h2.temperature += transfer;
 
-  if (hudTemp) {
-    hudTemp.textContent = `${Math.round(hearth.temperature)}°C / ${hearth.targetTemp}°C`;
+  for (const h of hearths) {
+    h.temperature = Math.max(h.minTemp, h.temperature - dt * 5.5);
+    h.glow = Math.max(0, h.glow - dt * 1.8);
   }
 
-  // Check level completion
-  if (hearth.temperature >= hearth.targetTemp) {
+  if (hudTemp) {
+    hudTemp.textContent = `H1: ${Math.round(h1.temperature)}°C | H2: ${Math.round(h2.temperature)}°C / ${h1.targetTemp}°C`;
+  }
+
+  // Check level completion (both hearths at target)
+  if (hearths.every((h) => h.temperature >= h.targetTemp)) {
     state.levelComplete = true;
     bellows.isCharging = false;
     bellows.pressure = 0;
@@ -367,47 +392,68 @@ function drawDrifters(ctx) {
   }
 }
 
-function drawHearth(ctx) {
-  const { hearth } = state;
-  const heatRatio = Math.max(
-    0,
-    Math.min(1, (hearth.temperature - hearth.minTemp) / (hearth.targetTemp - hearth.minTemp))
-  );
+function drawHearthLink(ctx) {
+  const [h1, h2] = state.hearths;
+  const avgHeat =
+    ((h1.temperature - h1.minTemp) + (h2.temperature - h2.minTemp)) /
+    (2 * (h1.targetTemp - h1.minTemp));
+  const clamped = Math.max(0, Math.min(1, avgHeat));
 
   ctx.save();
-  ctx.translate(hearth.x, hearth.y);
-
-  // Outer heat aura
-  const auraRadius = hearth.radius + 16 + heatRatio * 22 + hearth.glow * 10;
-  const grad = ctx.createRadialGradient(0, 0, hearth.radius * 0.3, 0, 0, auraRadius);
-  grad.addColorStop(0, `rgba(251, 191, 36, ${0.35 + heatRatio * 0.45})`);
-  grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
   ctx.beginPath();
-  ctx.arc(0, 0, auraRadius, 0, Math.PI * 2);
-  ctx.fillStyle = grad;
-  ctx.fill();
-
-  // Hearth stone basin
-  ctx.beginPath();
-  ctx.arc(0, 0, hearth.radius, 0, Math.PI * 2);
-  ctx.fillStyle = '#1e293b';
-  ctx.fill();
-  ctx.strokeStyle = heatRatio > 0.7 ? '#fbbf24' : 'rgba(148, 163, 184, 0.45)';
-  ctx.lineWidth = 3;
+  ctx.moveTo(h1.x, h1.y);
+  ctx.lineTo(h2.x, h2.y);
+  ctx.strokeStyle = `rgba(251, 191, 36, ${0.18 + clamped * 0.55})`;
+  ctx.lineWidth = 3 + clamped * 3;
+  ctx.setLineDash([8, 6]);
   ctx.stroke();
-
-  // Glowing ember core
-  ctx.beginPath();
-  ctx.arc(0, 0, hearth.radius * (0.45 + heatRatio * 0.3), 0, Math.PI * 2);
-  ctx.fillStyle = heatRatio > 0.6 ? '#fbbf24' : '#f97316';
-  ctx.fill();
-
   ctx.restore();
+}
+
+function drawHearths(ctx) {
+  drawHearthLink(ctx);
+
+  for (const hearth of state.hearths) {
+    const heatRatio = Math.max(
+      0,
+      Math.min(1, (hearth.temperature - hearth.minTemp) / (hearth.targetTemp - hearth.minTemp))
+    );
+
+    ctx.save();
+    ctx.translate(hearth.x, hearth.y);
+
+    // Outer heat aura
+    const auraRadius = hearth.radius + 16 + heatRatio * 22 + hearth.glow * 10;
+    const grad = ctx.createRadialGradient(0, 0, hearth.radius * 0.3, 0, 0, auraRadius);
+    grad.addColorStop(0, `rgba(251, 191, 36, ${0.35 + heatRatio * 0.45})`);
+    grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+    ctx.beginPath();
+    ctx.arc(0, 0, auraRadius, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Hearth stone basin
+    ctx.beginPath();
+    ctx.arc(0, 0, hearth.radius, 0, Math.PI * 2);
+    ctx.fillStyle = '#1e293b';
+    ctx.fill();
+    ctx.strokeStyle = heatRatio > 0.7 ? '#fbbf24' : 'rgba(148, 163, 184, 0.45)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Glowing ember core
+    ctx.beginPath();
+    ctx.arc(0, 0, hearth.radius * (0.45 + heatRatio * 0.3), 0, Math.PI * 2);
+    ctx.fillStyle = heatRatio > 0.6 ? '#fbbf24' : '#f97316';
+    ctx.fill();
+
+    ctx.restore();
+  }
 }
 
 function render(ctx) {
   ctx.clearRect(0, 0, state.width, state.height);
-  drawHearth(ctx);
+  drawHearths(ctx);
   drawWaves(ctx);
   drawDrifters(ctx);
   drawParticles(ctx);
@@ -458,13 +504,15 @@ function bindControls(canvas, hudStatus) {
 }
 
 function resetLevel(hudStatus, hudTemp, levelOverlay) {
-  state.hearth.temperature = 120;
-  state.hearth.glow = 0;
+  for (const h of state.hearths) {
+    h.temperature = 120;
+    h.glow = 0;
+  }
   state.levelComplete = false;
   state.bellows.pressure = 0;
   state.bellows.isCharging = false;
   if (hudStatus) hudStatus.textContent = 'Ready';
-  if (hudTemp) hudTemp.textContent = `120°C / ${state.hearth.targetTemp}°C`;
+  if (hudTemp) hudTemp.textContent = `H1: 120°C | H2: 120°C / ${state.hearths[0].targetTemp}°C`;
   if (levelOverlay) levelOverlay.classList.add('hidden');
 }
 
