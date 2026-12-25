@@ -108,6 +108,22 @@ body {
   color: var(--text-primary);
 }
 
+.hud-metrics {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.hud-temp {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.15);
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
 .hud-status {
   font-size: 0.85rem;
   color: var(--accent);
@@ -115,4 +131,59 @@ body {
   padding: 0.2rem 0.65rem;
   border-radius: 999px;
   border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+/* Level completion overlay */
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  background: rgba(7, 11, 20, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.overlay.hidden {
+  display: none;
+}
+
+.overlay-card {
+  text-align: center;
+  padding: 1.75rem 2.25rem;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+}
+
+.overlay-card h2 {
+  font-size: 1.35rem;
+  color: #fbbf24;
+  margin-bottom: 0.4rem;
+}
+
+.overlay-card p {
+  font-size: 0.95rem;
+  color: var(--text-muted);
+  margin-bottom: 1.25rem;
+}
+
+.btn-primary {
+  pointer-events: auto;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #070b14;
+  background: #fbbf24;
+  border: none;
+  border-radius: 8px;
+  padding: 0.55rem 1.25rem;
+  transition: transform 0.12s ease, background-color 0.15s ease;
+}
+
+.btn-primary:hover {
+  background: #fcd34d;
+  transform: translateY(-1px);
 }

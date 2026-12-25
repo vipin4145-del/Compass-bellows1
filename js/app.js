@@ -21,6 +21,17 @@ const state = {
   particles: [],
   waves: [],
   drifters: [],
+  hearth: {
+    x: 0,
+    y: 0,
+    radius: 32,
+    temperature: 120,
+    minTemp: 100,
+    targetTemp: 500,
+    maxTemp: 600,
+    glow: 0,
+  },
+  levelComplete: false,
 };
 
 function resizeCanvas(canvas, container) {
@@ -33,6 +44,8 @@ function resizeCanvas(canvas, container) {
   state.height = rect.height;
   state.bellows.x = rect.width / 2;
   state.bellows.y = rect.height * 0.72;
+  state.hearth.x = rect.width / 2;
+  state.hearth.y = rect.height * 0.24;
 
   if (state.drifters.length === 0 && rect.width > 0 && rect.height > 0) {
     spawnDrifters(5);
@@ -57,8 +70,8 @@ function spawnDrifters(count) {
 }
 
 function applyAirImpulse(power) {
-  const { bellows, drifters } = state;
-  const maxRange = 180 + power * 240;
+  const { bellows, drifters, hearth } = state;
+  const maxRange = 200 + power * 280;
   const coneHalfAngle = 0.42;
   const dirX = Math.cos(bellows.angle);
   const dirY = Math.sin(bellows.angle);
@@ -76,6 +89,21 @@ function applyAirImpulse(power) {
       const impulse = (220 + power * 420) * falloff;
       d.vx += (dx / dist) * impulse;
       d.vy += (dy / dist) * impulse;
+    }
+  }
+
+  // Fan the hearth if within the gust cone
+  const hx = hearth.x - bellows.x;
+  const hy = hearth.y - bellows.y;
+  const hDist = Math.hypot(hx, hy);
+  if (hDist > 0 && hDist <= maxRange) {
+    const dot = (hx / hDist) * dirX + (hy / hDist) * dirY;
+    const angleDiff = Math.acos(Math.max(-1, Math.min(1, dot)));
+    if (angleDiff <= coneHalfAngle) {
+      const falloff = 1 - hDist / maxRange;
+      const heatGain = (45 + power * 95) * Math.max(0.35, falloff);
+      hearth.temperature = Math.min(hearth.maxTemp, hearth.temperature + heatGain);
+      hearth.glow = 1;
     }
   }
 }
@@ -123,8 +151,10 @@ function releaseBellows(hudStatus) {
   if (hudStatus) hudStatus.textContent = 'Gust Released';
 }
 
-function update(dt, hudStatus) {
-  const { bellows, input, particles } = state;
+function update(dt, hudStatus, hudTemp, levelOverlay) {
+  const { bellows, input, particles, hearth } = state;
+
+  if (state.levelComplete) return;
 
   // Keyboard rotation
   const rotSpeed = 2.6;
@@ -186,6 +216,23 @@ function update(dt, hudStatus) {
       d.y = state.height - d.radius;
       d.vy = -Math.abs(d.vy) * 0.8;
     }
+  }
+
+  // Hearth cooling & glow decay
+  hearth.temperature = Math.max(hearth.minTemp, hearth.temperature - dt * 6);
+  hearth.glow = Math.max(0, hearth.glow - dt * 1.8);
+
+  if (hudTemp) {
+    hudTemp.textContent = `${Math.round(hearth.temperature)}°C / ${hearth.targetTemp}°C`;
+  }
+
+  // Check level completion
+  if (hearth.temperature >= hearth.targetTemp) {
+    state.levelComplete = true;
+    bellows.isCharging = false;
+    bellows.pressure = 0;
+    if (hudStatus) hudStatus.textContent = 'Complete!';
+    if (levelOverlay) levelOverlay.classList.remove('hidden');
   }
 
   // Update air/wind particles
@@ -320,8 +367,47 @@ function drawDrifters(ctx) {
   }
 }
 
+function drawHearth(ctx) {
+  const { hearth } = state;
+  const heatRatio = Math.max(
+    0,
+    Math.min(1, (hearth.temperature - hearth.minTemp) / (hearth.targetTemp - hearth.minTemp))
+  );
+
+  ctx.save();
+  ctx.translate(hearth.x, hearth.y);
+
+  // Outer heat aura
+  const auraRadius = hearth.radius + 16 + heatRatio * 22 + hearth.glow * 10;
+  const grad = ctx.createRadialGradient(0, 0, hearth.radius * 0.3, 0, 0, auraRadius);
+  grad.addColorStop(0, `rgba(251, 191, 36, ${0.35 + heatRatio * 0.45})`);
+  grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+  ctx.beginPath();
+  ctx.arc(0, 0, auraRadius, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Hearth stone basin
+  ctx.beginPath();
+  ctx.arc(0, 0, hearth.radius, 0, Math.PI * 2);
+  ctx.fillStyle = '#1e293b';
+  ctx.fill();
+  ctx.strokeStyle = heatRatio > 0.7 ? '#fbbf24' : 'rgba(148, 163, 184, 0.45)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Glowing ember core
+  ctx.beginPath();
+  ctx.arc(0, 0, hearth.radius * (0.45 + heatRatio * 0.3), 0, Math.PI * 2);
+  ctx.fillStyle = heatRatio > 0.6 ? '#fbbf24' : '#f97316';
+  ctx.fill();
+
+  ctx.restore();
+}
+
 function render(ctx) {
   ctx.clearRect(0, 0, state.width, state.height);
+  drawHearth(ctx);
   drawWaves(ctx);
   drawDrifters(ctx);
   drawParticles(ctx);
@@ -371,10 +457,24 @@ function bindControls(canvas, hudStatus) {
   });
 }
 
+function resetLevel(hudStatus, hudTemp, levelOverlay) {
+  state.hearth.temperature = 120;
+  state.hearth.glow = 0;
+  state.levelComplete = false;
+  state.bellows.pressure = 0;
+  state.bellows.isCharging = false;
+  if (hudStatus) hudStatus.textContent = 'Ready';
+  if (hudTemp) hudTemp.textContent = `120°C / ${state.hearth.targetTemp}°C`;
+  if (levelOverlay) levelOverlay.classList.add('hidden');
+}
+
 function init() {
   const screen = document.getElementById('game-screen');
   const canvas = document.getElementById('game-canvas');
   const hudStatus = document.getElementById('hud-status');
+  const hudTemp = document.getElementById('hud-temp');
+  const levelOverlay = document.getElementById('level-complete');
+  const restartBtn = document.getElementById('restart-btn');
   if (!screen || !canvas) return;
 
   const ctx = canvas.getContext('2d');
@@ -386,12 +486,16 @@ function init() {
 
   bindControls(canvas, hudStatus);
 
+  if (restartBtn) {
+    restartBtn.addEventListener('click', () => resetLevel(hudStatus, hudTemp, levelOverlay));
+  }
+
   let lastTime = performance.now();
   function loop(now) {
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
 
-    update(dt, hudStatus);
+    update(dt, hudStatus, hudTemp, levelOverlay);
     render(ctx);
     requestAnimationFrame(loop);
   }
