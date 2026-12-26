@@ -5,8 +5,9 @@ const state = {
     x: 0,
     y: 0,
     radius: 34,
-    angle: -Math.PI / 2, // Pointing up (North)
-    pressure: 0,         // 0..1 compression/charge
+    angle: -Math.PI / 2,       // Current azimuth needle angle
+    targetAngle: -Math.PI / 2, // Desired aim angle
+    pressure: 0,               // 0..1 compression/charge
     isCharging: false,
     recoil: 0,
     maxHoldTime: 0,
@@ -174,17 +175,30 @@ function update(dt, hudStatus, hudTemp, levelOverlay) {
 
   if (state.levelComplete) return;
 
-  // Keyboard rotation
+  // Keyboard rotation updates targetAngle
   const rotSpeed = 2.6;
-  if (input.rotateLeft) bellows.angle -= rotSpeed * dt;
-  if (input.rotateRight) bellows.angle += rotSpeed * dt;
+  if (input.rotateLeft) bellows.targetAngle -= rotSpeed * dt;
+  if (input.rotateRight) bellows.targetAngle += rotSpeed * dt;
 
-  // Pointer aiming
+  // Pointer aiming updates targetAngle
   if (input.pointerActive) {
-    bellows.angle = Math.atan2(
+    bellows.targetAngle = Math.atan2(
       input.pointerY - bellows.y,
       input.pointerX - bellows.x
     );
+  }
+
+  // Smooth shortest-path azimuth needle movement
+  const angleDiff = Math.atan2(
+    Math.sin(bellows.targetAngle - bellows.angle),
+    Math.cos(bellows.targetAngle - bellows.angle)
+  );
+  const needleSpeed = 10;
+  bellows.angle += angleDiff * Math.min(1, needleSpeed * dt);
+
+  if (!bellows.isCharging && hudStatus) {
+    const deg = ((Math.round((bellows.angle * 180) / Math.PI) + 90) % 360 + 360) % 360;
+    hudStatus.textContent = `Azimuth ${deg}°`;
   }
 
   // Bellows compression with resistance near max pressure
